@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STATSLE — Adivina el País</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e1a; --surface: #111827; --surface2: #1a2235;
+    --border: #1e2d45; --accent: #00d4aa; --accent2: #0099ff;
+    --warn: #ffb347; --danger: #ff5757; --text: #e2e8f0; --muted: #64748b;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Syne',sans-serif; background:var(--bg); color:var(--text); min-height:100vh;
+    background-image: radial-gradient(ellipse at 10% 0%,rgba(0,212,170,0.06) 0%,transparent 50%), radial-gradient(ellipse at 90% 100%,rgba(0,153,255,0.06) 0%,transparent 50%); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:1rem 1.8rem;
+    border-bottom:1px solid var(--border); position:sticky; top:0; z-index:200;
+    background:rgba(10,14,26,0.93); backdrop-filter:blur(14px); }
+  .logo { font-size:1.55rem; font-weight:800; letter-spacing:-0.03em;
+    background:linear-gradient(135deg,var(--accent) 0%,var(--accent2) 100%);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+  .logo span { -webkit-text-fill-color:#fff; }
+  .mode-toggle { display:flex; gap:0.35rem; background:var(--surface); padding:0.28rem;
+    border-radius:10px; border:1px solid var(--border); }
+  .mode-btn { padding:0.38rem 1.1rem; border-radius:7px; border:none; cursor:pointer;
+    font-family:'Syne',sans-serif; font-size:0.78rem; font-weight:700; letter-spacing:0.05em;
+    transition:all 0.2s; background:transparent; color:var(--muted); text-transform:uppercase; }
+  .mode-btn.active { background:var(--accent); color:var(--bg); box-shadow:0 0 12px rgba(0,212,170,0.4); }
+  .header-right { display:flex; gap:0.8rem; align-items:center; }
+  .stats-badge { font-family:'JetBrains Mono',monospace; font-size:0.72rem; color:var(--muted);
+    background:var(--surface); padding:0.28rem 0.7rem; border-radius:6px; border:1px solid var(--border); }
+  .score-num { font-family:'JetBrains Mono',monospace; font-size:0.8rem; color:var(--accent); }
+
+  main { max-width:860px; margin:0 auto; padding:1.5rem 1rem 3rem; }
+
+  /* MAP */
+  .map-wrap { background:#0d1726; border:1px solid var(--border); border-radius:18px;
+    overflow:hidden; position:relative; margin-bottom:1.2rem; height:320px; user-select:none; }
+  .map-label { position:absolute; top:10px; left:14px; font-size:0.65rem; font-weight:700;
+    letter-spacing:0.12em; text-transform:uppercase; color:var(--accent);
+    font-family:'JetBrains Mono',monospace; z-index:2; pointer-events:none; }
+  #worldSvg { width:100%; height:100%; display:block; cursor:grab; }
+  #worldSvg:active { cursor:grabbing; }
+  .mc { fill:#1e2d45; stroke:#0e1929; stroke-width:0.5; transition:fill 0.4s; cursor:pointer; }
+  .mc:hover { fill:#2a3d5a; }
+  .mc.gw { fill:#4a1515 !important; }
+  .mc.gc { fill:#4a3800 !important; }
+  .mc.gok { fill:#004d3d !important; }
+  .mc.rev { fill:var(--accent) !important; animation:pm 0.8s ease; }
+  @keyframes pm { 0%{fill:#fff} 40%{fill:var(--accent)} 100%{fill:var(--accent)} }
+  .mtt { position:absolute; background:rgba(10,14,26,0.92); border:1px solid var(--border);
+    border-radius:7px; padding:0.3rem 0.65rem; font-size:0.75rem; font-weight:600;
+    pointer-events:none; white-space:nowrap; z-index:10; display:none; }
+  /* zoom controls */
+  .map-zoom { position:absolute; right:12px; bottom:12px; display:flex; flex-direction:column;
+    gap:4px; z-index:5; }
+  .mzb { width:34px; height:34px; background:rgba(17,24,39,0.88); border:1px solid var(--border);
+    border-radius:8px; color:var(--text); font-size:1.1rem; cursor:pointer; display:flex;
+    align-items:center; justify-content:center; transition:all 0.15s; backdrop-filter:blur(6px); }
+  .mzb:hover { background:var(--surface2); border-color:var(--accent); color:var(--accent); }
+
+  /* LAYOUT: clue panel */
+  .clue-panel { background:var(--surface); border:1px solid var(--border); border-radius:18px;
+    padding:1.4rem; position:relative; overflow:hidden; margin-bottom:1.2rem; }
+  .clue-panel::before { content:''; position:absolute; top:0;left:0;right:0; height:3px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2)); }
+  .clue-label { font-size:0.65rem; font-weight:700; letter-spacing:0.15em; text-transform:uppercase;
+    color:var(--accent); margin-bottom:1rem; font-family:'JetBrains Mono',monospace; display:block; }
+  .ind-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:0.65rem; }
+  .ind-card { background:var(--surface2); border:1px solid var(--border); border-radius:11px;
+    padding:0.75rem 0.9rem; display:flex; align-items:center; gap:0.65rem; transition:all 0.3s; }
+  .ind-card.revealed { animation:revC 0.5s ease; border-color:rgba(0,212,170,0.4); }
+  @keyframes revC { from{opacity:0;transform:scale(0.94);border-color:var(--accent)} to{opacity:1;transform:scale(1)} }
+  .ind-card.locked { opacity:0.28; border-style:dashed; }
+  .ind-icon { font-size:1.2rem; flex-shrink:0; }
+  .ind-body { flex:1; min-width:0; }
+  .ind-lbl { display:block; font-size:0.63rem; font-weight:600; color:var(--muted);
+    text-transform:uppercase; letter-spacing:0.07em; margin-bottom:0.18rem; }
+  .ind-val { display:block; font-family:'JetBrains Mono',monospace; font-size:0.88rem;
+    font-weight:500; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ind-val.dots { color:var(--border); letter-spacing:0.3em; font-size:0.8rem; }
+  .unlock-num { font-size:0.62rem; color:var(--muted); font-family:'JetBrains Mono',monospace; }
+
+  /* PROGRESS */
+  .prog-row { display:flex; align-items:center; gap:0.7rem; margin-bottom:0.9rem; flex-wrap:wrap; }
+  .pip { width:13px; height:13px; border-radius:50%; background:var(--border); transition:all 0.3s; flex-shrink:0; }
+  .pip.used{background:var(--danger);} .pip.cont{background:var(--warn);} .pip.ok{background:var(--accent);}
+  .prog-txt { font-family:'JetBrains Mono',monospace; font-size:0.74rem; color:var(--muted); }
+  .cont-chip { display:inline-flex; align-items:center; gap:0.35rem; background:rgba(255,179,71,0.12);
+    border:1px solid rgba(255,179,71,0.3); border-radius:6px; padding:0.26rem 0.65rem;
+    font-size:0.73rem; font-weight:700; color:var(--warn); font-family:'JetBrains Mono',monospace; }
+  .unlock-info { font-size:0.7rem; color:var(--muted); font-family:'JetBrains Mono',monospace; }
+
+  /* LEGEND */
+  .legend { display:flex; gap:1.1rem; flex-wrap:wrap; margin-bottom:0.9rem;
+    font-size:0.72rem; color:var(--muted); }
+  .li { display:flex; align-items:center; gap:0.35rem; }
+  .ld { width:9px; height:9px; border-radius:50%; }
+  .ld-w{background:var(--danger);} .ld-c{background:var(--warn);} .ld-ok{background:var(--accent);}
+
+  /* SEARCH */
+  .sw { position:relative; margin-bottom:0.9rem; }
+  .si { width:100%; padding:0.82rem 1.1rem; background:var(--surface); border:1.5px solid var(--border);
+    border-radius:12px; color:var(--text); font-family:'Syne',sans-serif; font-size:0.95rem; font-weight:600;
+    outline:none; transition:border-color 0.2s,box-shadow 0.2s; }
+  .si:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(0,212,170,0.1); }
+  .si::placeholder { color:var(--muted); font-weight:400; }
+  .dd { position:absolute; top:calc(100% + 5px); left:0;right:0; background:var(--surface2);
+    border:1px solid var(--border); border-radius:12px; max-height:220px; overflow-y:auto;
+    z-index:100; box-shadow:0 8px 32px rgba(0,0,0,0.45); display:none; }
+  .dd::-webkit-scrollbar{width:4px;} .dd::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+  .ddi { padding:0.62rem 1rem; cursor:pointer; font-weight:600; font-size:0.86rem;
+    transition:background 0.12s; display:flex; align-items:center; gap:0.55rem; }
+  .ddi:hover,.ddi.hi { background:rgba(0,212,170,0.09); color:var(--accent); }
+
+  /* GUESSES */
+  .gr { display:flex; align-items:center; gap:0.65rem; padding:0.65rem 0.9rem;
+    background:var(--surface); border:1px solid var(--border); border-radius:11px;
+    margin-bottom:0.45rem; animation:si2 0.27s ease; }
+  @keyframes si2{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+  .gn { flex:1; font-weight:700; font-size:0.88rem; }
+  .gb { padding:0.23rem 0.65rem; border-radius:6px; font-size:0.7rem; font-weight:700;
+    letter-spacing:0.04em; font-family:'JetBrains Mono',monospace; white-space:nowrap; }
+  .gw{background:rgba(255,87,87,0.12);color:var(--danger);border:1px solid rgba(255,87,87,0.26);}
+  .gc2{background:rgba(255,179,71,0.12);color:var(--warn);border:1px solid rgba(255,179,71,0.26);}
+  .gok2{background:rgba(0,212,170,0.12);color:var(--accent);border:1px solid rgba(0,212,170,0.26);}
+
+  /* RESULT */
+  .rp { background:var(--surface); border:1px solid var(--border); border-radius:18px;
+    padding:1.8rem; text-align:center; margin-bottom:1rem; display:none; }
+  .rp.show { display:block; animation:fi 0.4s ease; }
+  @keyframes fi{from{opacity:0;transform:scale(0.97)}to{opacity:1;transform:scale(1)}}
+  .re{font-size:3rem;margin-bottom:0.8rem;}
+  .rt{font-size:1.35rem;font-weight:800;margin-bottom:0.4rem;}
+  .rc{font-size:0.95rem;color:var(--muted);margin-bottom:1.2rem;}
+  .rc strong{color:var(--accent);}
+  .pab { display:inline-block; padding:0.72rem 1.8rem;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    border:none; border-radius:10px; color:var(--bg);
+    font-family:'Syne',sans-serif; font-weight:800; font-size:0.86rem;
+    cursor:pointer; letter-spacing:0.03em; transition:transform 0.2s,box-shadow 0.2s; }
+  .pab:hover { transform:translateY(-2px); box-shadow:0 8px 22px rgba(0,212,170,0.3); }
+  .eb { display:inline-flex; align-items:center; gap:0.5rem; padding:0.52rem 1rem;
+    background:var(--surface2); border:1px solid var(--border); border-radius:8px;
+    color:var(--text); font-family:'Syne',sans-serif; font-weight:600; font-size:0.8rem;
+    cursor:pointer; transition:all 0.2s; }
+  .eb:hover { border-color:var(--accent); color:var(--accent); }
+  footer { text-align:center; padding:1.5rem; color:var(--muted); font-size:0.72rem;
+    border-top:1px solid var(--border); font-family:'JetBrains Mono',monospace; }
+  @media(max-width:520px){header{padding:0.8rem 1rem;} .logo{font-size:1.2rem;} .mode-btn{padding:0.3rem 0.7rem;}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">STATS<span>LE</span></div>
+  <div class="mode-toggle">
+    <button class="mode-btn active" id="btnDaily" onclick="setMode('daily')">📅 Daily</button>
+    <button class="mode-btn" id="btnEndless" onclick="setMode('endless')">♾ Endless</button>
+  </div>
+  <div class="header-right">
+    <span class="score-num" id="scoreEl">🏆 0</span>
+    <div class="stats-badge" id="dateEl"></div>
+  </div>
+</header>
+<main>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.6rem;">
+    <div>
+      <div style="font-size:0.68rem;color:var(--muted);font-family:'JetBrains Mono',monospace;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:0.18rem;" id="modeLabel">Modo Diario</div>
+      <div style="font-size:0.86rem;color:var(--muted);">¿A qué país pertenecen estos indicadores?</div>
+    </div>
+    <div id="endlessCtrl" style="display:none;"><button class="eb" onclick="startGame()">🔄 Nuevo País</button></div>
+  </div>
+
+  <!-- WORLD MAP -->
+  <div class="map-wrap">
+    <div class="map-label">Mapa mundial</div>
+    <div class="mtt" id="mtt"></div>
+    <svg id="worldSvg" xmlns="http://www.w3.org/2000/svg">
+      <g id="mapViewport">
+        <rect width="2000" height="1100" fill="#0d1726"/>
+      </g>
+    </svg>
+    <div class="map-zoom">
+      <button class="mzb" id="btnZoomIn" title="Zoom +">+</button>
+      <button class="mzb" id="btnZoomOut" title="Zoom −">−</button>
+      <button class="mzb" id="btnZoomReset" title="Reset">↺</button>
+    </div>
+  </div>
+
+  <!-- CLUE PANEL -->
+  <div class="clue-panel">
+    <span class="clue-label">Indicadores del país misterioso</span>
+    <div class="ind-grid" id="indGrid"></div>
+  </div>
+
+  <!-- PROGRESS -->
+  <div class="prog-row">
+    <div id="pips" style="display:flex;gap:5px;"></div>
+    <span class="prog-txt" id="progTxt">6 intentos</span>
+    <div id="contChip" style="display:none;" class="cont-chip">🌍 Continente: <span id="contTxt"></span></div>
+    <span id="unlockInfo" class="unlock-info"></span>
+  </div>
+
+  <!-- LEGEND -->
+  <div class="legend">
+    <div class="li"><div class="ld ld-w"></div>País incorrecto</div>
+    <div class="li"><div class="ld ld-c"></div>Mismo continente</div>
+    <div class="li"><div class="ld ld-ok"></div>¡Correcto!</div>
+  </div>
+
+  <!-- SEARCH -->
+  <div id="searchSec">
+    <div class="sw">
+      <input type="text" class="si" id="si" placeholder="Escribe un país..." autocomplete="off"
+        oninput="onSearch(this.value)" onkeydown="onKD(event)">
+      <div class="dd" id="dd"></div>
+    </div>
+  </div>
+
+  <!-- GUESSES -->
+  <div id="guessSec"></div>
+
+  <!-- RESULT -->
+  <div class="rp" id="rp">
+    <div class="re" id="re">🎉</div>
+    <div class="rt" id="rt"></div>
+    <div class="rc" id="rc"></div>
+    <button class="pab" id="pab">Siguiente →</button>
+  </div>
+</main>
+<footer>STATSLE · Adivina el país por sus estadísticas · Datos: fuentes oficiales</footer>
+
+<script>
+// ===== DATA =====
+const DATA = {"España":{"poblacion":49337356,"densidad":98,"esperanza_vida":84.01,"desempleo":0.1,"pib":"1.685.783 M€","salario_minimo":"1.381,0 €","salario_medio":31698,"corrupcion_idx":60,"corrupcion_ranking":"36º","innovacion_idx":44.9,"innovacion_ranking":"28º","co2_total":217.262,"co2_percapita":4.68},"Alemania":{"poblacion":83577140,"densidad":234,"esperanza_vida":81.5,"desempleo":0.038,"pib":"4.470.480 M€","salario_minimo":"2.343,0 €","salario_medio":63288,"corrupcion_idx":78,"corrupcion_ranking":"9º","innovacion_idx":58.1,"innovacion_ranking":"9º","co2_total":582.951,"co2_percapita":7.06},"Reino Unido":{"poblacion":68265000,"densidad":280,"esperanza_vida":81.24,"desempleo":0.052,"pib":"3.545.339 M€","salario_minimo":"2.512,1 €","salario_medio":44806,"corrupcion_idx":71,"corrupcion_ranking":"20º","innovacion_idx":61,"innovacion_ranking":"5º","co2_total":302.103,"co2_percapita":4.42},"Francia":{"poblacion":68882600,"densidad":125,"esperanza_vida":83.1,"desempleo":0.077,"pib":"2.921.412 M€","salario_minimo":"1.823,0 €","salario_medio":44968,"corrupcion_idx":71,"corrupcion_ranking":"20º","innovacion_idx":55.4,"innovacion_ranking":"12º","co2_total":282.427,"co2_percapita":4.25},"Italia":{"poblacion":58943464,"densidad":195,"esperanza_vida":84.1,"desempleo":0.056,"pib":"2.199.619 M€","salario_medio":35616,"corrupcion_idx":56,"corrupcion_ranking":"42º","innovacion_idx":45.3,"innovacion_ranking":"26º","co2_total":305.49,"co2_percapita":5.19},"Portugal":{"poblacion":10749635,"densidad":117,"esperanza_vida":82.5,"desempleo":0.056,"pib":"289.428 M€","salario_minimo":"1.073,0 €","salario_medio":22588,"corrupcion_idx":61,"corrupcion_ranking":"34º","innovacion_idx":43.7,"innovacion_ranking":"31º","co2_total":36.171,"co2_percapita":3.58},"Estados Unidos":{"poblacion":340102000,"densidad":35,"esperanza_vida":78.39,"desempleo":0.043,"pib":"27.076.281 M€","salario_minimo":"1.070,0 €","salario_medio":82933,"corrupcion_idx":69,"corrupcion_ranking":"24º","innovacion_idx":62.4,"innovacion_ranking":"3º","co2_total":4682.039,"co2_percapita":13.83},"Japón":{"poblacion":123890000,"densidad":328,"esperanza_vida":84.04,"desempleo":0.026,"pib":"3.714.582 M€","salario_minimo":"1.139,0 €","corrupcion_idx":73,"corrupcion_ranking":"16º","innovacion_idx":54.1,"innovacion_ranking":"13º","co2_total":944.759,"co2_percapita":7.54},"China":{"poblacion":1408280000,"densidad":147,"esperanza_vida":77.95,"pib":"17.327.917 M€","salario_minimo":"245,8 €","corrupcion_idx":42,"corrupcion_ranking":"76º","innovacion_idx":56.3,"innovacion_ranking":"11º","co2_total":13259.639,"co2_percapita":9.24},"Emiratos Árabes Unidos":{"poblacion":10679000,"densidad":108,"esperanza_vida":82.91,"pib":"510.287 M€","corrupcion_idx":68,"corrupcion_ranking":"26º","innovacion_idx":42.8,"innovacion_ranking":"32º","co2_total":205.991,"co2_percapita":20.22},"Afganistán":{"poblacion":43373000,"densidad":66,"esperanza_vida":66.04,"pib":"15.947 M€","corrupcion_idx":20,"corrupcion_ranking":"162º","co2_total":8.707,"co2_percapita":0.21},"Albania":{"poblacion":2363314,"densidad":82,"esperanza_vida":79.6,"pib":"25.001 M€","salario_minimo":"517,0 €","corrupcion_idx":37,"corrupcion_ranking":"98º","innovacion_idx":24.5,"innovacion_ranking":"84º","co2_total":4.592,"co2_percapita":1.56},"Armenia":{"poblacion":3076252,"densidad":103,"esperanza_vida":77.47,"pib":"23.987 M€","salario_minimo":"167,5 €","corrupcion_idx":47,"corrupcion_ranking":"62º","innovacion_idx":29,"innovacion_ranking":"63º","co2_total":7.725,"co2_percapita":2.63},"Angola":{"poblacion":36749906,"densidad":29,"esperanza_vida":64.62,"pib":"106.477 M€","salario_minimo":"76,4 €","corrupcion_idx":33,"corrupcion_ranking":"121º","innovacion_idx":10.2,"innovacion_ranking":"133º","co2_total":28.23,"co2_percapita":0.78},"Argentina":{"poblacion":45538401,"densidad":16,"esperanza_vida":77.4,"desempleo":0.085,"pib":"588.911 M€","salario_minimo":"310,8 €","corrupcion_idx":37,"corrupcion_ranking":"98º","innovacion_idx":26.4,"innovacion_ranking":"76º","co2_total":183.778,"co2_percapita":3.93},"Austria":{"poblacion":9197213,"densidad":110,"esperanza_vida":82.1,"desempleo":0.058,"pib":"494.088 M€","salario_medio":61699,"corrupcion_idx":71,"corrupcion_ranking":"20º","innovacion_idx":50.3,"innovacion_ranking":"17º","co2_total":58.815,"co2_percapita":6.65},"Australia":{"poblacion":27400000,"densidad":4,"esperanza_vida":83.05,"desempleo":0.041,"pib":"1.659.335 M€","salario_minimo":"2.407,8 €","salario_medio":101549,"corrupcion_idx":75,"corrupcion_ranking":"14º","innovacion_idx":48.1,"innovacion_ranking":"23º","co2_total":373.616,"co2_percapita":14.21},"Azerbaiyán":{"poblacion":10224889,"densidad":118,"esperanza_vida":74.43,"pib":"68.680 M€","salario_minimo":"183,8 €","corrupcion_idx":23,"corrupcion_ranking":"154º","innovacion_idx":21.3,"innovacion_ranking":"95º","co2_total":42.766,"co2_percapita":4.14},"Bosnia y Herzegovina":{"poblacion":3406568,"densidad":67,"esperanza_vida":77.85,"desempleo":0.122,"pib":"27.483 M€","salario_minimo":"320,1 €","corrupcion_idx":35,"corrupcion_ranking":"108º","innovacion_idx":25.5,"innovacion_ranking":"80º","co2_total":21.997,"co2_percapita":6.33},"Bangladés":{"poblacion":172019000,"densidad":1166,"esperanza_vida":74.67,"pib":"416.888 M€","salario_minimo":"102,3 €","corrupcion_idx":24,"corrupcion_ranking":"149º","innovacion_idx":19.1,"innovacion_ranking":"106º","co2_total":124.793,"co2_percapita":0.71},"Bélgica":{"poblacion":11883495,"densidad":387,"esperanza_vida":82.6,"desempleo":0.064,"pib":"620.272 M€","salario_minimo":"2.112,0 €","salario_medio":60841,"corrupcion_idx":73,"corrupcion_ranking":"16º","innovacion_idx":47.7,"innovacion_ranking":"24º","co2_total":84.306,"co2_percapita":7.18},"Bulgaria":{"poblacion":6437360,"densidad":58,"esperanza_vida":75.9,"desempleo":0.033,"pib":"104.767 M€","salario_minimo":"620,0 €","salario_medio":28139,"corrupcion_idx":45,"corrupcion_ranking":"67º","innovacion_idx":38.5,"innovacion_ranking":"38º","co2_total":39.793,"co2_percapita":5.86},"Bolivia":{"poblacion":12290000,"densidad":11,"esperanza_vida":68.58,"pib":"43.405 M€","salario_minimo":"329,6 €","corrupcion_idx":29,"corrupcion_ranking":"133º","innovacion_idx":20.2,"innovacion_ranking":"100º","co2_total":23.807,"co2_percapita":1.98},"Brasil":{"poblacion":211695000,"densidad":25,"esperanza_vida":75.85,"desempleo":0.132,"pib":"2.014.143 M€","salario_minimo":"236,3 €","corrupcion_idx":36,"corrupcion_ranking":"104º","innovacion_idx":32.7,"innovacion_ranking":"50º","co2_total":479.504,"co2_percapita":2.2},"Canadá":{"poblacion":41651653,"densidad":4,"esperanza_vida":81.65,"desempleo":0.065,"pib":"2.073.496 M€","salario_minimo":"1.921,4 €","salario_medio":83120,"corrupcion_idx":76,"corrupcion_ranking":"12º","innovacion_idx":52.9,"innovacion_ranking":"14º","co2_total":575.012,"co2_percapita":14.91},"Suiza":{"poblacion":9051029,"densidad":219,"esperanza_vida":84.5,"desempleo":0.05,"pib":"865.620 M€","salario_minimo":"4.548,8 €","salario_medio":96846,"corrupcion_idx":82,"corrupcion_ranking":"6º","innovacion_idx":67.5,"innovacion_ranking":"1º","co2_total":34.222,"co2_percapita":3.87},"Chile":{"poblacion":19658835,"densidad":26,"esperanza_vida":81.17,"desempleo":0.08,"pib":"305.169 M€","salario_minimo":"502,5 €","corrupcion_idx":66,"corrupcion_ranking":"29º","innovacion_idx":32.6,"innovacion_ranking":"51º","co2_total":83.999,"co2_percapita":4.45},"Colombia":{"poblacion":52696000,"densidad":46,"esperanza_vida":77.73,"desempleo":0.093,"pib":"387.058 M€","salario_minimo":"311,8 €","corrupcion_idx":40,"corrupcion_ranking":"87º","innovacion_idx":29.2,"innovacion_ranking":"61º","co2_total":100.863,"co2_percapita":1.97},"Chipre":{"poblacion":982966,"densidad":106,"esperanza_vida":83.2,"desempleo":0.043,"pib":"33.568 M€","salario_minimo":"1.088,0 €","salario_medio":28698,"corrupcion_idx":53,"corrupcion_ranking":"49º","innovacion_idx":45.1,"innovacion_ranking":"27º","co2_total":7.183,"co2_percapita":5.83},"Chequia":{"poblacion":10909500,"densidad":138,"esperanza_vida":80.3,"desempleo":0.031,"pib":"320.787 M€","salario_minimo":"924,0 €","corrupcion_idx":57,"corrupcion_ranking":"41º","innovacion_idx":44,"innovacion_ranking":"30º","co2_total":90.513,"co2_percapita":8.52},"Dinamarca":{"poblacion":5992734,"densidad":140,"esperanza_vida":82.3,"desempleo":0.056,"pib":"409.655 M€","corrupcion_idx":90,"corrupcion_ranking":"1º","innovacion_idx":57.1,"innovacion_ranking":"10º","co2_total":26.773,"co2_percapita":4.56},"República Dominicana":{"poblacion":10797000,"densidad":74,"esperanza_vida":73.72,"pib":"115.163 M€","salario_minimo":"339,6 €","corrupcion_idx":35,"corrupcion_ranking":"108º","innovacion_idx":20.8,"innovacion_ranking":"97º","co2_total":31.351,"co2_percapita":2.74},"Argelia":{"poblacion":45973000,"densidad":19,"esperanza_vida":76.26,"pib":"248.730 M€","salario_minimo":"135,2 €","corrupcion_idx":36,"corrupcion_ranking":"104º","innovacion_idx":16.2,"innovacion_ranking":"115º","co2_total":180.358,"co2_percapita":3.99},"Ecuador":{"poblacion":17980083,"densidad":70,"esperanza_vida":77.39,"pib":"115.222 M€","salario_minimo":"416,3 €","corrupcion_idx":34,"corrupcion_ranking":"115º","innovacion_idx":19.3,"innovacion_ranking":"105º","co2_total":45.328,"co2_percapita":2.51},"Estonia":{"poblacion":1369995,"densidad":30,"esperanza_vida":79.6,"desempleo":0.063,"pib":"39.848 M€","salario_minimo":"886,0 €","salario_medio":23930,"corrupcion_idx":76,"corrupcion_ranking":"12º","innovacion_idx":52.3,"innovacion_ranking":"16º","co2_total":11.436,"co2_percapita":8.87},"Egipto":{"poblacion":105200000,"densidad":105,"esperanza_vida":71.63,"pib":"354.057 M€","salario_minimo":"176,0 €","corrupcion_idx":35,"corrupcion_ranking":"108º","innovacion_idx":23.7,"innovacion_ranking":"86º","co2_total":249.332,"co2_percapita":2.31},"Etiopía":{"poblacion":128691692,"densidad":113,"esperanza_vida":67.32,"pib":"138.344 M€","salario_minimo":"19,1 €","corrupcion_idx":37,"corrupcion_ranking":"98º","innovacion_idx":12.3,"innovacion_ranking":"130º","co2_total":16.708,"co2_percapita":0.14},"Finlandia":{"poblacion":5635971,"densidad":17,"esperanza_vida":82.4,"desempleo":0.103,"pib":"275.993 M€","corrupcion_idx":87,"corrupcion_ranking":"2º","innovacion_idx":59.4,"innovacion_ranking":"7º","co2_total":32.269,"co2_percapita":5.73},"Georgia":{"poblacion":3704506,"densidad":53,"esperanza_vida":74.9,"pib":"31.214 M€","salario_minimo":"6,7 €","corrupcion_idx":53,"corrupcion_ranking":"49º","innovacion_idx":30.4,"innovacion_ranking":"57º","co2_total":12.864,"co2_percapita":3.33},"Ghana":{"poblacion":33788000,"densidad":142,"esperanza_vida":65.5,"pib":"76.042 M€","salario_minimo":"35,9 €","corrupcion_idx":43,"corrupcion_ranking":"70º","innovacion_idx":20,"innovacion_ranking":"101º","co2_total":24.164,"co2_percapita":0.74},"Grecia":{"poblacion":10372335,"densidad":79,"esperanza_vida":81.9,"desempleo":0.075,"pib":"236.736 M€","salario_minimo":"1.027,0 €","salario_medio":25198,"corrupcion_idx":49,"corrupcion_ranking":"59º","innovacion_idx":36.2,"innovacion_ranking":"45º","co2_total":51.674,"co2_percapita":4.69},"Guatemala":{"poblacion":18125000,"densidad":166,"esperanza_vida":72.6,"pib":"104.607 M€","salario_minimo":"386,5 €","corrupcion_idx":23,"corrupcion_ranking":"154º","innovacion_idx":14.6,"innovacion_ranking":"122º","co2_total":21.349,"co2_percapita":1.13},"Hong Kong":{"poblacion":7501000,"densidad":6758,"esperanza_vida":85.25,"pib":"376.010 M€","salario_minimo":"802,7 €","corrupcion_idx":75,"corrupcion_ranking":"14º","innovacion_idx":50.1,"innovacion_ranking":"18º","co2_total":34.673,"co2_percapita":4.51},"Croacia":{"poblacion":3874350,"densidad":44,"esperanza_vida":79.1,"desempleo":0.045,"pib":"85.905 M€","salario_minimo":"1.050,0 €","salario_medio":20000,"corrupcion_idx":50,"corrupcion_ranking":"57º","innovacion_idx":36.3,"innovacion_ranking":"43º","co2_total":17.457,"co2_percapita":4.31},"Hungría":{"poblacion":9539502,"densidad":103,"esperanza_vida":77,"desempleo":0.045,"pib":"206.040 M€","salario_minimo":"838,0 €","corrupcion_idx":42,"corrupcion_ranking":"76º","innovacion_idx":39.6,"innovacion_ranking":"36º","co2_total":43.825,"co2_percapita":4.61},"Indonesia":{"poblacion":281604000,"densidad":147,"esperanza_vida":71.15,"pib":"1.290.415 M€","salario_minimo":"296,7 €","corrupcion_idx":34,"corrupcion_ranking":"115º","innovacion_idx":30.6,"innovacion_ranking":"54º","co2_total":674.536,"co2_percapita":2.41},"Irlanda":{"poblacion":5439898,"densidad":77,"esperanza_vida":82.9,"desempleo":0.05,"pib":"562.794 M€","salario_minimo":"2.391,0 €","salario_medio":64158,"corrupcion_idx":77,"corrupcion_ranking":"11º","innovacion_idx":50,"innovacion_ranking":"19º","co2_total":32.483,"co2_percapita":6.5},"Israel":{"poblacion":9988000,"densidad":453,"esperanza_vida":83.2,"pib":"501.162 M€","salario_minimo":"1.624,9 €","salario_medio":203335,"corrupcion_idx":62,"corrupcion_ranking":"33º","innovacion_idx":52.7,"innovacion_ranking":"15º","co2_total":61.255,"co2_percapita":4.13},"India":{"poblacion":1438069596,"densidad":437,"esperanza_vida":72,"pib":"3.612.660 M€","salario_minimo":"50,4 €","corrupcion_idx":39,"corrupcion_ranking":"93º","innovacion_idx":38.3,"innovacion_ranking":"39º","co2_total":2955.182,"co2_percapita":2.07},"Irán":{"poblacion":90608707,"densidad":52,"esperanza_vida":77.65,"pib":"370.921 M€","salario_minimo":"1.188,0 €","corrupcion_idx":24,"corrupcion_ranking":"149º","innovacion_idx":28.9,"innovacion_ranking":"64º","co2_total":778.802,"co2_percapita":9.1},"Islandia":{"poblacion":389444,"densidad":4,"esperanza_vida":82.8,"desempleo":0.046,"pib":"30.697 M€","salario_minimo":"2.830,5 €","corrupcion_idx":72,"corrupcion_ranking":"19º","innovacion_idx":48.5,"innovacion_ranking":"22º","co2_total":3.086,"co2_percapita":8.79},"Jordania":{"poblacion":11337000,"densidad":127,"esperanza_vida":77.81,"pib":"49.376 M€","corrupcion_idx":46,"corrupcion_ranking":"63º","innovacion_idx":27.5,"innovacion_ranking":"73º","co2_total":23.579,"co2_percapita":2.25},"Kenia":{"poblacion":55339003,"densidad":95,"esperanza_vida":63.65,"pib":"110.260 M€","salario_minimo":"92,3 €","corrupcion_idx":31,"corrupcion_ranking":"126º","innovacion_idx":21,"innovacion_ranking":"96º","co2_total":21.734,"co2_percapita":0.38},"Kazajistán":{"poblacion":19900000,"densidad":7,"esperanza_vida":74.4,"pib":"269.582 M€","salario_minimo":"169,2 €","corrupcion_idx":39,"corrupcion_ranking":"93º","innovacion_idx":25.7,"innovacion_ranking":"78º","co2_total":239.867,"co2_percapita":12.43},"Corea del Sur":{"poblacion":51751000,"densidad":515,"esperanza_vida":83.7,"pib":"1.733.173 M€","salario_minimo":"1.368,2 €","corrupcion_idx":63,"corrupcion_ranking":"32º","innovacion_idx":60.9,"innovacion_ranking":"6º","co2_total":573.536,"co2_percapita":11.04},"Kuwait":{"poblacion":4913000,"densidad":276,"esperanza_vida":83.19,"pib":"148.076 M€","salario_minimo":"222,1 €","corrupcion_idx":46,"corrupcion_ranking":"63º","innovacion_idx":28.1,"innovacion_ranking":"71º","co2_total":111.634,"co2_percapita":24.9},"Lituania":{"poblacion":2890664,"densidad":44,"esperanza_vida":77.6,"desempleo":0.066,"pib":"78.996 M€","salario_minimo":"1.153,0 €","salario_medio":25757,"corrupcion_idx":61,"corrupcion_ranking":"34º","innovacion_idx":40.1,"innovacion_ranking":"35º","co2_total":13.115,"co2_percapita":4.66},"Luxemburgo":{"poblacion":681973,"densidad":263,"esperanza_vida":83.5,"desempleo":0.069,"pib":"86.180 M€","salario_minimo":"2.704,0 €","salario_medio":74296,"corrupcion_idx":78,"corrupcion_ranking":"9º","innovacion_idx":49.1,"innovacion_ranking":"20º","co2_total":7.007,"co2_percapita":11.18},"Letonia":{"poblacion":1860565,"densidad":29,"esperanza_vida":76.7,"desempleo":0.07,"pib":"40.359 M€","salario_minimo":"780,0 €","salario_medio":20176,"corrupcion_idx":60,"corrupcion_ranking":"36º","innovacion_idx":36.4,"innovacion_ranking":"42º","co2_total":6.551,"co2_percapita":3.56},"Marruecos":{"poblacion":37370000,"densidad":84,"esperanza_vida":75.31,"pib":"148.427 M€","salario_minimo":"285,1 €","corrupcion_idx":38,"corrupcion_ranking":"97º","innovacion_idx":28.8,"innovacion_ranking":"66º","co2_total":69.858,"co2_percapita":1.82},"México":{"poblacion":132274000,"densidad":67,"esperanza_vida":75.07,"desempleo":0.026,"pib":"1.715.593 M€","salario_minimo":"280,3 €","corrupcion_idx":31,"corrupcion_ranking":"126º","innovacion_idx":30.4,"innovacion_ranking":"56º","co2_total":487.094,"co2_percapita":3.52},"Malasia":{"poblacion":33460000,"densidad":101,"esperanza_vida":76.66,"pib":"390.208 M€","salario_minimo":"295,4 €","corrupcion_idx":50,"corrupcion_ranking":"57º","innovacion_idx":40.5,"innovacion_ranking":"33º","co2_total":283.324,"co2_percapita":8.3},"Malta":{"poblacion":574250,"densidad":1795,"esperanza_vida":83,"desempleo":0.032,"pib":"23.125 M€","salario_minimo":"994,0 €","salario_medio":30536,"corrupcion_idx":51,"corrupcion_ranking":"55º","innovacion_idx":44.8,"innovacion_ranking":"29º","co2_total":1.685,"co2_percapita":3.85},"Nigeria":{"poblacion":227882945,"densidad":247,"esperanza_vida":54.46,"pib":"232.991 M€","salario_minimo":"65,4 €","corrupcion_idx":25,"corrupcion_ranking":"145º","innovacion_idx":17.1,"innovacion_ranking":"113º","co2_total":127.942,"co2_percapita":0.58},"Países Bajos":{"poblacion":18044027,"densidad":434,"esperanza_vida":82,"desempleo":0.04,"pib":"1.179.660 M€","salario_minimo":"2.295,0 €","salario_medio":65782,"corrupcion_idx":79,"corrupcion_ranking":"8º","innovacion_idx":58.8,"innovacion_ranking":"8º","co2_total":122.872,"co2_percapita":7.09},"Noruega":{"poblacion":5594340,"densidad":9,"esperanza_vida":83.2,"desempleo":0.043,"pib":"446.866 M€","corrupcion_idx":84,"corrupcion_ranking":"4º","innovacion_idx":49.1,"innovacion_ranking":"21º","co2_total":44.065,"co2_percapita":7.86},"Nepal":{"poblacion":29695000,"densidad":202,"esperanza_vida":70.35,"pib":"39.648 M€","salario_minimo":"133,5 €","corrupcion_idx":35,"corrupcion_ranking":"108º","innovacion_idx":18.1,"innovacion_ranking":"109º","co2_total":17.934,"co2_percapita":0.57},"Nueva Zelanda":{"poblacion":5290000,"densidad":20,"esperanza_vida":83,"pib":"238.773 M€","salario_minimo":"2.189,8 €","salario_medio":92779,"corrupcion_idx":85,"corrupcion_ranking":"3º","innovacion_idx":45.9,"innovacion_ranking":"25º","co2_total":35.795,"co2_percapita":7.22},"Pakistán":{"poblacion":235950000,"densidad":296,"esperanza_vida":67.65,"pib":"344.787 M€","salario_minimo":"118,8 €","corrupcion_idx":29,"corrupcion_ranking":"133º","innovacion_idx":22,"innovacion_ranking":"91º","co2_total":200.51,"co2_percapita":0.91},"Polonia":{"poblacion":36497495,"densidad":117,"esperanza_vida":78.7,"desempleo":0.032,"pib":"848.491 M€","salario_minimo":"1.139,0 €","salario_medio":91625,"corrupcion_idx":54,"corrupcion_ranking":"47º","innovacion_idx":37,"innovacion_ranking":"40º","co2_total":286.907,"co2_percapita":7.63},"Perú":{"poblacion":33845617,"densidad":26,"esperanza_vida":77.74,"pib":"272.329 M€","salario_minimo":"291,1 €","corrupcion_idx":33,"corrupcion_ranking":"121º","innovacion_idx":26.7,"innovacion_ranking":"75º","co2_total":58.403,"co2_percapita":1.7},"Filipinas":{"poblacion":113170000,"densidad":377,"esperanza_vida":69.83,"pib":"426.611 M€","salario_minimo":"135,1 €","corrupcion_idx":34,"corrupcion_ranking":"115º","innovacion_idx":31.1,"innovacion_ranking":"53º","co2_total":161.288,"co2_percapita":1.41},"Catar":{"poblacion":3063000,"densidad":267,"esperanza_vida":82.37,"pib":"202.482 M€","salario_minimo":"250,1 €","corrupcion_idx":58,"corrupcion_ranking":"40º","innovacion_idx":32.9,"innovacion_ranking":"49º","co2_total":127.908,"co2_percapita":43.55},"Rumanía":{"poblacion":19043151,"densidad":80,"esperanza_vida":76.6,"desempleo":0.06,"pib":"353.633 M€","salario_minimo":"795,0 €","corrupcion_idx":46,"corrupcion_ranking":"63º","innovacion_idx":33.4,"innovacion_ranking":"48º","co2_total":70.773,"co2_percapita":3.7},"Rusia":{"poblacion":146135000,"densidad":9,"esperanza_vida":73.25,"desempleo":0.043,"pib":"2.008.424 M€","salario_minimo":"211,5 €","corrupcion_idx":26,"corrupcion_ranking":"141º","innovacion_idx":29.7,"innovacion_ranking":"59º","co2_total":2069.502,"co2_percapita":14.45},"Arabia Saudita":{"poblacion":35300000,"densidad":16,"esperanza_vida":78.73,"pib":"1.145.787 M€","salario_minimo":"971,2 €","corrupcion_idx":52,"corrupcion_ranking":"53º","innovacion_idx":33.9,"innovacion_ranking":"47º","co2_total":622.914,"co2_percapita":17.15},"Suecia":{"poblacion":10587710,"densidad":20,"esperanza_vida":84.1,"desempleo":0.08,"pib":"558.673 M€","corrupcion_idx":82,"corrupcion_ranking":"6º","innovacion_idx":64.5,"innovacion_ranking":"2º","co2_total":35.392,"co2_percapita":3.43},"Singapur":{"poblacion":6037000,"densidad":8293,"esperanza_vida":82.9,"pib":"505.877 M€","corrupcion_idx":83,"corrupcion_ranking":"5º","innovacion_idx":61.2,"innovacion_ranking":"4º","co2_total":57.068,"co2_percapita":9.38},"Eslovenia":{"poblacion":2130850,"densidad":104,"esperanza_vida":82.3,"desempleo":0.051,"pib":"67.418 M€","salario_minimo":"1.278,0 €","salario_medio":27756,"corrupcion_idx":56,"corrupcion_ranking":"42º","innovacion_idx":40.2,"innovacion_ranking":"34º","co2_total":12.076,"co2_percapita":5.81},"Eslovaquia":{"poblacion":5419451,"densidad":111,"esperanza_vida":78.6,"desempleo":0.058,"pib":"130.208 M€","salario_minimo":"915,0 €","salario_medio":18529,"corrupcion_idx":54,"corrupcion_ranking":"47º","innovacion_idx":34.3,"innovacion_ranking":"46º","co2_total":34.862,"co2_percapita":6.4},"Sudáfrica":{"poblacion":63016000,"densidad":52,"esperanza_vida":66.14,"desempleo":0.327,"pib":"370.661 M€","salario_minimo":"234,8 €","corrupcion_idx":41,"corrupcion_ranking":"83º","innovacion_idx":28.3,"innovacion_ranking":"69º","co2_total":397.373,"co2_percapita":6.56},"Tailandia":{"poblacion":70183000,"densidad":137,"esperanza_vida":76.41,"pib":"486.591 M€","salario_minimo":"236,0 €","corrupcion_idx":35,"corrupcion_ranking":"108º","innovacion_idx":36.9,"innovacion_ranking":"41º","co2_total":274.16,"co2_percapita":3.94},"Türkiye":{"poblacion":85664944,"densidad":109,"esperanza_vida":77.3,"desempleo":0.077,"pib":"1.253.387 M€","salario_minimo":"654,0 €","corrupcion_idx":34,"corrupcion_ranking":"115º","innovacion_idx":39,"innovacion_ranking":"37º","co2_total":438.316,"co2_percapita":5.13},"Ucrania":{"poblacion":37732836,"densidad":63,"esperanza_vida":73.42,"pib":"176.227 M€","salario_minimo":"173,0 €","corrupcion_idx":36,"corrupcion_ranking":"104º","innovacion_idx":29.5,"innovacion_ranking":"60º","co2_total":136.198,"co2_percapita":3.17},"Uruguay":{"poblacion":3492000,"densidad":20,"esperanza_vida":78.14,"desempleo":0.086,"pib":"74.822 M€","salario_minimo":"527,5 €","corrupcion_idx":73,"corrupcion_ranking":"16º","innovacion_idx":29.1,"innovacion_ranking":"62º","co2_total":8.817,"co2_percapita":2.5},"Uzbekistán":{"poblacion":36926000,"densidad":82,"esperanza_vida":72.39,"pib":"106.244 M€","salario_minimo":"76,9 €","corrupcion_idx":33,"corrupcion_ranking":"121º","innovacion_idx":24.7,"innovacion_ranking":"83º","co2_total":137.9,"co2_percapita":4.01},"Venezuela":{"poblacion":28300854,"densidad":31,"esperanza_vida":72.51,"desempleo":0.064,"pib":"110.685 M€","corrupcion_idx":13,"corrupcion_ranking":"177º","co2_total":84.595,"co2_percapita":2.47},"Viet Nam":{"poblacion":101300000,"densidad":306,"esperanza_vida":74.59,"pib":"424.629 M€","salario_minimo":"187,6 €","corrupcion_idx":41,"corrupcion_ranking":"83º","innovacion_idx":36.2,"innovacion_ranking":"44º","co2_total":372.949,"co2_percapita":3.69},"Yemen":{"poblacion":39390799,"densidad":75,"esperanza_vida":69.3,"pib":"22.331 M€","corrupcion_idx":16,"corrupcion_ranking":"176º","co2_total":10.899,"co2_percapita":0.34},"Zambia":{"poblacion":21135000,"densidad":28,"esperanza_vida":66.35,"pib":"24.330 M€","corrupcion_idx":37,"corrupcion_ranking":"98º","innovacion_idx":15.7,"innovacion_ranking":"116º","co2_total":8.059,"co2_percapita":0.4},"Zimbabue":{"poblacion":16340822,"densidad":42,"esperanza_vida":62.78,"pib":"38.378 M€","corrupcion_idx":24,"corrupcion_ranking":"149º","innovacion_idx":15.6,"innovacion_ranking":"118º","co2_total":11.744,"co2_percapita":0.62},"Senegal":{"poblacion":18661000,"densidad":95,"esperanza_vida":68.68,"pib":"30.327 M€","corrupcion_idx":43,"corrupcion_ranking":"70º","innovacion_idx":22,"innovacion_ranking":"92º","co2_total":12.024,"co2_percapita":0.65},"Somalia":{"poblacion":18358615,"densidad":29,"esperanza_vida":58.82,"pib":"11.056 M€","corrupcion_idx":11,"corrupcion_ranking":"180º","co2_total":0.868,"co2_percapita":0.05},"Serbia":{"poblacion":6567783,"densidad":77,"esperanza_vida":76.2,"pib":"83.258 M€","salario_minimo":"744,0 €","corrupcion_idx":36,"corrupcion_ranking":"104º","innovacion_idx":32.3,"innovacion_ranking":"52º"},"Taiwan":{"poblacion":23400000,"densidad":650,"pib":"736.565 M€","salario_minimo":"819,8 €","corrupcion_idx":67,"corrupcion_ranking":"28º","co2_total":279.847,"co2_percapita":11.68},"Tanzania":{"poblacion":66617606,"densidad":70,"esperanza_vida":67,"pib":"72.658 M€","salario_minimo":"53,9 €","corrupcion_idx":40,"corrupcion_ranking":"87º","innovacion_idx":15.3,"innovacion_ranking":"120º","co2_total":19.373,"co2_percapita":0.28},"Baréin":{"poblacion":1589000,"densidad":2011,"esperanza_vida":81.28,"pib":"43.538 M€","salario_minimo":"703,2 €","corrupcion_idx":42,"corrupcion_ranking":"76º","innovacion_idx":27.6,"innovacion_ranking":"72º","co2_total":37.426,"co2_percapita":20.7},"Islandia":{"poblacion":389444,"densidad":4,"esperanza_vida":82.8,"desempleo":0.046,"pib":"30.697 M€","salario_minimo":"2.830,5 €","corrupcion_idx":72,"corrupcion_ranking":"19º","innovacion_idx":48.5,"innovacion_ranking":"22º","co2_total":3.086,"co2_percapita":8.79}};
+
+const CONTINENTS = {"España":"Europa","Alemania":"Europa","Reino Unido":"Europa","Francia":"Europa","Italia":"Europa","Portugal":"Europa","Austria":"Europa","Bélgica":"Europa","Bulgaria":"Europa","Chequia":"Europa","Chipre":"Europa","Croacia":"Europa","Dinamarca":"Europa","Eslovaquia":"Europa","Eslovenia":"Europa","Estonia":"Europa","Finlandia":"Europa","Grecia":"Europa","Hungría":"Europa","Irlanda":"Europa","Letonia":"Europa","Lituania":"Europa","Luxemburgo":"Europa","Malta":"Europa","Países Bajos":"Europa","Polonia":"Europa","Rumanía":"Europa","Suecia":"Europa","Suiza":"Europa","Albania":"Europa","Bosnia y Herzegovina":"Europa","Georgia":"Europa","Islandia":"Europa","Serbia":"Europa","Ucrania":"Europa","Rusia":"Europa/Asia","Türkiye":"Europa/Asia","Estados Unidos":"América del Norte","Canadá":"América del Norte","México":"América del Norte","Guatemala":"América del Norte","República Dominicana":"América del Norte","Honduras":"América del Norte","Nicaragua":"América del Norte","Costa Rica":"América del Norte","El Salvador":"América del Norte","Panamá":"América del Norte","Brasil":"América del Sur","Argentina":"América del Sur","Colombia":"América del Sur","Chile":"América del Sur","Perú":"América del Sur","Venezuela":"América del Sur","Ecuador":"América del Sur","Bolivia":"América del Sur","Paraguay":"América del Sur","Uruguay":"América del Sur","China":"Asia","India":"Asia","Japón":"Asia","Corea del Sur":"Asia","Indonesia":"Asia","Arabia Saudita":"Asia","Emiratos Árabes Unidos":"Asia","Tailandia":"Asia","Viet Nam":"Asia","Filipinas":"Asia","Malasia":"Asia","Pakistán":"Asia","Bangladés":"Asia","Irán":"Asia","Israel":"Asia","Kuwait":"Asia","Catar":"Asia","Kazajistán":"Asia","Uzbekistán":"Asia","Azerbaiyán":"Asia","Armenia":"Asia","Jordania":"Asia","Nepal":"Asia","Afganistán":"Asia","Taiwan":"Asia","Baréin":"Asia","Singapur":"Asia","Hong Kong":"Asia","Nigeria":"África","Sudáfrica":"África","Egipto":"África","Kenia":"África","Ghana":"África","Tanzania":"África","Etiopía":"África","Angola":"África","Argelia":"África","Marruecos":"África","Senegal":"África","Uganda":"África","Zambia":"África","Zimbabue":"África","Somalia":"África","Australia":"Oceanía","Nueva Zelanda":"Oceanía","Yemen":"Asia"};
+
+const FLAGS = {"España":"🇪🇸","Alemania":"🇩🇪","Reino Unido":"🇬🇧","Francia":"🇫🇷","Italia":"🇮🇹","Portugal":"🇵🇹","Estados Unidos":"🇺🇸","Japón":"🇯🇵","China":"🇨🇳","Austria":"🇦🇹","Bélgica":"🇧🇪","Suiza":"🇨🇭","Países Bajos":"🇳🇱","Polonia":"🇵🇱","Suecia":"🇸🇪","Noruega":"🇳🇴","Dinamarca":"🇩🇰","Finlandia":"🇫🇮","Grecia":"🇬🇷","Chequia":"🇨🇿","Hungría":"🇭🇺","Rumanía":"🇷🇴","Bulgaria":"🇧🇬","Croacia":"🇭🇷","Eslovaquia":"🇸🇰","Eslovenia":"🇸🇮","Irlanda":"🇮🇪","Luxemburgo":"🇱🇺","Malta":"🇲🇹","Chipre":"🇨🇾","Letonia":"🇱🇻","Lituania":"🇱🇹","Estonia":"🇪🇪","Serbia":"🇷🇸","Ucrania":"🇺🇦","Rusia":"🇷🇺","Türkiye":"🇹🇷","Australia":"🇦🇺","Canadá":"🇨🇦","México":"🇲🇽","Brasil":"🇧🇷","Argentina":"🇦🇷","Colombia":"🇨🇴","Chile":"🇨🇱","Perú":"🇵🇪","Venezuela":"🇻🇪","Ecuador":"🇪🇨","Bolivia":"🇧🇴","Paraguay":"🇵🇾","Uruguay":"🇺🇾","India":"🇮🇳","Pakistán":"🇵🇰","Bangladés":"🇧🇩","Indonesia":"🇮🇩","Filipinas":"🇵🇭","Viet Nam":"🇻🇳","Tailandia":"🇹🇭","Malasia":"🇲🇾","Singapur":"🇸🇬","Corea del Sur":"🇰🇷","Taiwan":"🇹🇼","Hong Kong":"🇭🇰","Israel":"🇮🇱","Irán":"🇮🇷","Arabia Saudita":"🇸🇦","Emiratos Árabes Unidos":"🇦🇪","Kuwait":"🇰🇼","Catar":"🇶🇦","Egipto":"🇪🇬","Nigeria":"🇳🇬","Sudáfrica":"🇿🇦","Kenia":"🇰🇪","Ghana":"🇬🇭","Etiopía":"🇪🇹","Tanzania":"🇹🇿","Angola":"🇦🇴","Argelia":"🇩🇿","Marruecos":"🇲🇦","Senegal":"🇸🇳","Zambia":"🇿🇲","Zimbabue":"🇿🇼","Nueva Zelanda":"🇳🇿","Albania":"🇦🇱","Armenia":"🇦🇲","Azerbaiyán":"🇦🇿","Bosnia y Herzegovina":"🇧🇦","Georgia":"🇬🇪","Islandia":"🇮🇸","Kazajistán":"🇰🇿","Uzbekistán":"🇺🇿","Nepal":"🇳🇵","Afganistán":"🇦🇫","Jordania":"🇯🇴","Baréin":"🇧🇭","Guatemala":"🇬🇹","Somalia":"🇸🇴","Yemen":"🇾🇪","Baréin":"🇧🇭","Serbia":"🇷🇸"};
+
+const INDS = [
+  {k:'poblacion',l:'Población',ic:'👥',f:v=>v?new Intl.NumberFormat('es').format(v)+' hab.':null},
+  {k:'densidad',l:'Densidad poblacional',ic:'🗺️',f:v=>v?v+' hab/km²':null},
+  {k:'esperanza_vida',l:'Esperanza de vida',ic:'❤️',f:v=>v?v+' años':null},
+  {k:'desempleo',l:'Tasa de desempleo',ic:'📊',f:v=>v?(v*100).toFixed(1)+'%':null},
+  {k:'pib',l:'PIB anual',ic:'💰',f:v=>v||null},
+  {k:'salario_minimo',l:'Salario mínimo',ic:'💵',f:v=>v||null},
+  {k:'salario_medio',l:'Salario medio',ic:'📈',f:v=>v?new Intl.NumberFormat('es').format(v)+' €':null},
+  {k:'corrupcion_idx',l:'Índice anticorrupción',ic:'🏛️',f:v=>v?v+'/100':null},
+  {k:'corrupcion_ranking',l:'Ranking corrupción',ic:'🔍',f:v=>v||null},
+  {k:'innovacion_idx',l:'Índice de innovación',ic:'💡',f:v=>v?v+'/100':null},
+  {k:'co2_percapita',l:'CO₂ per cápita',ic:'🌿',f:v=>v?v+' t/hab.':null},
+  {k:'co2_total',l:'CO₂ total',ic:'🏭',f:v=>v?v+' Mt':null},
+];
+
+// SVG map paths — simplified Natural Earth
+const PATHS = {"España":"M185,157 L197,152 L214,153 L221,158 L217,167 L203,169 L190,165 Z","Portugal":"M182,158 L187,155 L191,164 L186,168 L181,164 Z","Francia":"M197,144 L216,142 L228,150 L222,158 L214,153 L197,152 L195,147 Z","Reino Unido":"M196,130 L204,127 L208,136 L203,140 L196,138 Z","Irlanda":"M188,130 L195,128 L196,135 L189,136 Z","Países Bajos":"M213,134 L220,132 L222,139 L216,140 L212,138 Z","Bélgica":"M212,140 L223,138 L224,144 L214,146 Z","Alemania":"M219,132 L234,130 L240,139 L236,147 L222,146 L218,140 Z","Dinamarca":"M224,122 L233,121 L234,129 L225,130 L222,125 Z","Suecia":"M227,102 L239,100 L245,116 L237,126 L228,122 L225,110 Z","Noruega":"M214,100 L227,97 L230,112 L225,122 L214,116 L211,106 Z","Finlandia":"M236,98 L250,96 L254,112 L246,120 L236,116 L233,103 Z","Polonia":"M234,130 L251,128 L254,138 L248,144 L234,147 L230,140 Z","Chequia":"M234,141 L250,138 L251,144 L236,147 Z","Eslovaquia":"M249,138 L259,137 L261,143 L251,144 Z","Hungría":"M249,144 L264,141 L265,149 L251,151 Z","Rumanía":"M255,138 L271,136 L273,146 L268,152 L254,152 L251,145 Z","Bulgaria":"M253,152 L269,150 L271,158 L254,160 Z","Serbia":"M251,147 L260,145 L262,153 L252,155 Z","Croacia":"M240,150 L253,148 L253,155 L244,157 Z","Bosnia y Herzegovina":"M243,153 L252,151 L253,157 L244,157 Z","Albania":"M249,157 L255,155 L256,162 L250,163 Z","Grecia":"M252,160 L266,157 L268,167 L260,169 L252,167 Z","Chipre":"M271,166 L278,165 L279,169 L272,169 Z","Malta":"M228,170 L231,169 L231,172 L228,172 Z","Italia":"M228,152 L241,148 L245,158 L241,167 L234,171 L227,167 L224,160 Z","Austria":"M232,140 L250,137 L251,143 L234,146 L231,143 Z","Suiza":"M218,146 L233,144 L233,150 L219,151 Z","Estonia":"M244,116 L255,114 L256,120 L246,122 Z","Letonia":"M241,120 L257,118 L258,124 L242,126 Z","Lituania":"M241,124 L257,122 L258,128 L242,130 Z","Eslovenia":"M234,148 L244,146 L244,152 L234,153 Z","Luxemburgo":"M218,143 L222,142 L222,146 L218,146 Z","Ucrania":"M255,132 L283,128 L287,141 L280,150 L257,151 L252,141 Z","Georgia":"M285,157 L298,154 L300,159 L286,161 Z","Armenia":"M296,159 L304,157 L305,162 L297,163 Z","Azerbaiyán":"M300,157 L313,153 L314,160 L302,162 Z","Türkiye":"M266,158 L302,152 L307,162 L295,169 L266,168 L261,162 Z","Rusia":"M252,82 L490,72 L520,95 L525,118 L490,124 L450,120 L400,118 L350,115 L300,110 L270,110 L255,122 L252,100 Z","Islandia":"M162,92 L177,89 L181,98 L170,103 L161,99 Z","Kazajistán":"M302,114 L364,110 L372,132 L355,143 L314,145 L301,135 Z","Uzbekistán":"M332,142 L360,138 L362,148 L334,152 Z","Irán":"M309,162 L350,156 L357,169 L344,178 L312,177 L305,169 Z","Irak":"M297,167 L318,162 L319,174 L303,178 L295,172 Z","Jordania":"M284,172 L296,169 L298,179 L286,181 Z","Israel":"M281,170 L286,168 L288,174 L282,175 Z","Arabia Saudita":"M287,174 L326,168 L330,189 L315,200 L292,200 L283,187 Z","Kuwait":"M305,167 L311,165 L313,171 L307,172 Z","Emiratos Árabes Unidos":"M322,176 L338,172 L339,181 L323,182 Z","Catar":"M318,175 L323,174 L324,179 L319,179 Z","Baréin":"M315,174 L318,173 L318,177 L315,177 Z","Yemen":"M295,196 L330,190 L332,200 L300,206 Z","Afganistán":"M340,145 L370,139 L376,153 L362,165 L342,163 Z","Pakistán":"M364,151 L398,145 L402,165 L388,176 L363,172 L356,160 Z","India":"M376,165 L422,161 L425,189 L419,212 L400,226 L381,220 L370,199 L368,178 Z","Nepal":"M402,163 L424,159 L425,167 L403,170 Z","Bangladés":"M422,174 L434,169 L436,181 L424,184 Z","Myanmar":"M432,166 L448,161 L449,189 L439,199 L429,193 L427,178 Z","China":"M378,114 L475,106 L494,124 L490,155 L470,172 L450,175 L430,168 L408,161 L390,151 L378,138 Z","Mongolia":"M382,110 L463,104 L470,118 L462,124 L390,128 L379,118 Z","Corea del Sur":"M486,143 L496,141 L498,152 L487,153 Z","Japón":"M497,124 L512,120 L518,136 L510,143 L498,141 Z","Taiwan":"M491,163 L497,161 L498,168 L492,168 Z","Hong Kong":"M481,172 L485,170 L486,174 L482,174 Z","Viet Nam":"M450,173 L465,167 L469,188 L463,204 L449,201 L443,188 Z","Tailandia":"M439,174 L456,168 L459,184 L455,198 L443,200 L437,188 Z","Malasia":"M448,204 L470,199 L473,213 L450,216 Z","Singapur":"M460,214 L465,213 L466,217 L461,217 Z","Indonesia":"M458,212 L525,203 L527,222 L460,226 Z","Filipinas":"M494,176 L512,170 L515,191 L501,197 Z","Egipto":"M263,175 L289,171 L292,188 L266,193 Z","Libia":"M233,175 L265,172 L267,196 L235,200 Z","Argelia":"M193,175 L237,171 L239,202 L197,208 Z","Marruecos":"M183,165 L207,161 L208,178 L187,181 Z","Nigeria":"M226,223 L264,218 L268,246 L229,252 Z","Senegal":"M176,211 L195,208 L196,221 L177,225 Z","Ghana":"M213,223 L228,221 L229,241 L215,244 Z","Kenia":"M276,231 L298,225 L300,252 L277,256 Z","Etiopía":"M278,213 L312,208 L315,232 L280,238 Z","Tanzania":"M271,251 L298,247 L300,272 L273,276 Z","Angola":"M244,259 L268,255 L271,281 L247,287 Z","Zambia":"M259,261 L285,255 L287,278 L261,281 Z","Zimbabue":"M268,279 L292,274 L295,292 L270,296 Z","Sudáfrica":"M250,298 L293,291 L298,322 L254,326 Z","Somalia":"M293,215 L317,208 L320,232 L296,238 Z","Argelia":"M192,175 L237,171 L240,201 L197,207 Z","Marruecos":"M182,164 L207,160 L210,178 L186,182 Z","Canadá":"M28,72 L170,67 L175,118 L158,133 L108,133 L58,130 L28,122 Z","Estados Unidos":"M38,133 L163,128 L168,168 L140,179 L80,181 L42,172 Z","México":"M58,178 L134,173 L138,203 L108,215 L68,208 L56,192 Z","Guatemala":"M88,208 L108,205 L110,218 L90,221 Z","República Dominicana":"M130,195 L143,193 L144,201 L131,202 Z","Colombia":"M98,241 L135,233 L138,261 L101,268 Z","Venezuela":"M124,235 L162,228 L164,251 L127,258 Z","Ecuador":"M93,261 L110,258 L112,276 L95,279 Z","Perú":"M101,268 L138,261 L142,303 L105,308 Z","Bolivia":"M127,293 L158,285 L162,316 L129,322 Z","Brasil":"M134,248 L190,238 L200,298 L188,328 L148,337 L123,323 L113,298 Z","Paraguay":"M145,316 L166,311 L168,331 L147,335 Z","Chile":"M103,303 L122,298 L126,384 L109,389 Z","Argentina":"M115,328 L160,321 L165,388 L128,398 L110,384 Z","Uruguay":"M153,335 L168,331 L170,345 L154,348 Z","Australia":"M458,273 L543,264 L560,298 L545,333 L500,348 L460,333 L446,308 Z","Nueva Zelanda":"M558,334 L572,326 L576,348 L560,353 Z","Islandia":"M159,93 L177,90 L181,99 L170,104 L159,100 Z"};
+
+// ===== INDICATOR STATE =====
+const MAX_ATT = 6, SHOW_START = 3, SHOW_PER = 3;
+const ALL = Object.keys(DATA);
+
+let mode='daily', target='', allInds=[], guesses=[], gameOver=false, score=0, ddIdx=-1;
+
+// ===== INIT =====
+function init(){
+  const d=new Date();
+  document.getElementById('dateEl').textContent=d.toLocaleDateString('es-ES',{day:'2-digit',month:'short',year:'numeric'});
+  try{score=parseInt(localStorage.getItem('sl_score')||'0');}catch(e){}
+  updateScore();
+  buildMap();
+  setMode('daily');
+}
+
+function updateScore(){ document.getElementById('scoreEl').textContent='🏆 '+score; }
+
+function setMode(m){
+  mode=m;
+  document.getElementById('btnDaily').classList.toggle('active',m==='daily');
+  document.getElementById('btnEndless').classList.toggle('active',m==='endless');
+  document.getElementById('modeLabel').textContent=m==='daily'?'Modo Diario':'Modo Endless';
+  document.getElementById('endlessCtrl').style.display=m==='endless'?'':'none';
+  startGame();
+}
+
+function startGame(){
+  guesses=[]; gameOver=false;
+  document.getElementById('guessSec').innerHTML='';
+  document.getElementById('rp').classList.remove('show');
+  document.getElementById('searchSec').style.display='';
+  document.getElementById('si').value='';
+  document.getElementById('dd').style.display='none';
+  document.getElementById('contChip').style.display='none';
+  resetMap();
+  target = mode==='daily' ? dailyCountry() : randomCountry();
+  allInds = shuffle(validInds(target));
+  renderInds(0);
+  renderPips();
+}
+
+// ===== INDICATORS =====
+function validInds(c){
+  const d=DATA[c];
+  return INDS.filter(ind=>{ const v=d[ind.k]; return v!=null && ind.f(v)!=null; });
+}
+function visibleCount(n){ return Math.min(allInds.length, SHOW_START + n*SHOW_PER); }
+
+function renderInds(prev){
+  const grid=document.getElementById('indGrid');
+  const cnt=visibleCount(guesses.length);
+  const d=DATA[target];
+  grid.innerHTML='';
+  allInds.forEach((ind,i)=>{
+    const card=document.createElement('div');
+    card.className='ind-card';
+    if(i<cnt){
+      if(i>=prev) card.classList.add('revealed');
+      const v=ind.f(d[ind.k]);
+      card.innerHTML=`<div class="ind-icon">${ind.ic}</div><div class="ind-body"><span class="ind-lbl">${ind.l}</span><span class="ind-val">${v}</span></div>`;
+    } else {
+      card.classList.add('locked');
+      const needed=Math.ceil((i-SHOW_START+1)/SHOW_PER);
+      card.innerHTML=`<div class="ind-icon">🔒</div><div class="ind-body"><span class="ind-lbl">${ind.l}</span><span class="ind-val dots">• • • •</span></div><span class="unlock-num">+${needed}</span>`;
+    }
+    grid.appendChild(card);
+  });
+  const rem=allInds.length-cnt;
+  document.getElementById('unlockInfo').textContent=rem>0&&!gameOver?`🔓 +${Math.min(SHOW_PER,rem)} indicadores al siguiente fallo`:'';
+}
+
+// ===== MAP =====
+function buildMap(){
+  const svg=document.getElementById('worldSvg');
+  Object.entries(PATHS).forEach(([name,d])=>{
+    const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('d',d); p.setAttribute('class','mc');
+    p.setAttribute('data-name',name);
+    p.addEventListener('mouseenter',mapHover);
+    p.addEventListener('mouseleave',()=>document.getElementById('mtt').style.display='none');
+    svg.appendChild(p);
+  });
+}
+
+function mapHover(e){
+  const tt=document.getElementById('mtt');
+  const name=e.target.getAttribute('data-name');
+  tt.textContent=(FLAGS[name]||'🌍')+' '+name;
+  const r=e.target.closest('.map-wrap').getBoundingClientRect();
+  tt.style.left=(e.clientX-r.left+10)+'px';
+  tt.style.top=(e.clientY-r.top-34)+'px';
+  tt.style.display='block';
+}
+
+function getPath(name){
+  const svg=document.getElementById('worldSvg');
+  return [...svg.querySelectorAll('[data-name]')].find(el=>el.getAttribute('data-name')===name);
+}
+
+function colorPath(name,cls){
+  const el=getPath(name);
+  if(el){ el.className.baseVal='mc'; el.classList.add(cls); }
+}
+function resetMap(){ document.querySelectorAll('.mc').forEach(el=>el.className.baseVal='mc'); }
+
+// ===== GUESS =====
+function makeGuess(c){
+  if(gameOver) return;
+  const prev=visibleCount(guesses.length);
+  const ok=c===target;
+  const tc=CONTINENTS[target]||'', gc=CONTINENTS[c]||'';
+  const sc=!ok&&tc&&gc&&tc===gc;
+  guesses.push({c,ok,sc});
+  colorPath(c, ok?'gok':sc?'gc':'gw');
+  addGuessRow({c,ok,sc});
+  renderInds(prev);
+  renderPips();
+  if(guesses.length>=2 && !guesses.some(g=>g.ok)){
+    document.getElementById('contChip').style.display='';
+    document.getElementById('contTxt').textContent=tc||'?';
+  }
+  if(ok){
+    gameOver=true; score++;
+    try{localStorage.setItem('sl_score',score);}catch(e){}
+    updateScore();
+    colorPath(c,'rev');
+    setTimeout(()=>showResult(true),500);
+  } else if(guesses.length>=MAX_ATT){
+    gameOver=true;
+    colorPath(target,'rev');
+    setTimeout(()=>showResult(false),500);
+  }
+}
+
+function addGuessRow(g){
+  const s=document.getElementById('guessSec');
+  const row=document.createElement('div'); row.className='gr';
+  const f=FLAGS[g.c]||'🌍';
+  const badge=g.ok?`<span class="gb gok2">✓ ¡Correcto!</span>`:g.sc?`<span class="gb gc2">🌍 Mismo continente</span>`:`<span class="gb gw">✗ Incorrecto</span>`;
+  row.innerHTML=`<span style="font-size:1.15rem">${f}</span><span class="gn">${g.c}</span>${badge}`;
+  s.insertBefore(row,s.firstChild);
+}
+
+function renderPips(){
+  const p=document.getElementById('pips'); p.innerHTML='';
+  for(let i=0;i<MAX_ATT;i++){
+    const dot=document.createElement('div'); dot.className='pip';
+    if(i<guesses.length){ const g=guesses[i]; dot.classList.add(g.ok?'ok':g.sc?'cont':'used'); }
+    p.appendChild(dot);
+  }
+  const rem=MAX_ATT-guesses.length;
+  document.getElementById('progTxt').textContent=gameOver?'':`${rem} intento${rem!==1?'s':''} restante${rem!==1?'s':''}`;
+}
+
+function showResult(won){
+  const f=FLAGS[target]||'🌍';
+  document.getElementById('re').textContent=won?['🎯','⭐','🌟','👏','🏅','🎖️'][Math.min(guesses.length-1,5)]:'😞';
+  document.getElementById('rt').textContent=won?['¡Brillante!','¡Excelente!','¡Muy bien!','¡Bien hecho!','¡Lo conseguiste!','¡Por los pelos!'][Math.min(guesses.length-1,5)]:'Se acabaron los intentos';
+  document.getElementById('rt').style.color=won?'var(--accent)':'var(--danger)';
+  document.getElementById('rc').innerHTML=`El país era: <strong>${f} ${target}</strong>`;
+  document.getElementById('searchSec').style.display='none';
+  const btn=document.getElementById('pab');
+  if(mode==='daily'){ btn.textContent='Jugar en Endless →'; btn.onclick=()=>setMode('endless'); }
+  else { btn.textContent='Siguiente país →'; btn.onclick=()=>startGame(); }
+  document.getElementById('rp').classList.add('show');
+}
+
+// ===== SEARCH =====
+function onSearch(v){
+  const dd=document.getElementById('dd');
+  if(!v.trim()){dd.style.display='none';return;}
+  const f=ALL.filter(c=>c.toLowerCase().includes(v.toLowerCase())&&!guesses.find(g=>g.c===c)).slice(0,12);
+  if(!f.length){dd.style.display='none';return;}
+  dd.innerHTML=f.map((c,i)=>`<div class="ddi" data-i="${i}" onclick="sel('${c.replace(/'/g,"\\'")}')"><span>${FLAGS[c]||'🌍'}</span>${c}</div>`).join('');
+  dd.style.display='block'; ddIdx=-1;
+}
+
+function sel(c){
+  document.getElementById('si').value='';
+  document.getElementById('dd').style.display='none';
+  makeGuess(c);
+}
+
+function onKD(e){
+  const dd=document.getElementById('dd');
+  const items=dd.querySelectorAll('.ddi');
+  if(e.key==='ArrowDown'){ddIdx=Math.min(ddIdx+1,items.length-1);hiDD(items);e.preventDefault();}
+  else if(e.key==='ArrowUp'){ddIdx=Math.max(ddIdx-1,0);hiDD(items);e.preventDefault();}
+  else if(e.key==='Enter'){if(ddIdx>=0&&items[ddIdx])items[ddIdx].click();else if(items.length===1)items[0].click();}
+  else if(e.key==='Escape')dd.style.display='none';
+}
+function hiDD(items){items.forEach((it,i)=>it.classList.toggle('hi',i===ddIdx));}
+document.addEventListener('click',e=>{if(!e.target.closest('.sw'))document.getElementById('dd').style.display='none';});
+
+// ===== UTILS =====
+function dailyCountry(){
+  const d=new Date(); const seed=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+  const list=ALL.filter(c=>validInds(c).length>=SHOW_START);
+  return list[seed%list.length];
+}
+function randomCountry(){
+  const list=ALL.filter(c=>validInds(c).length>=SHOW_START);
+  return list[Math.floor(Math.random()*list.length)];
+}
+let _s=Date.now();
+function sr(){_s=(_s*16807)%2147483647;return(_s-1)/2147483646;}
+function shuffle(arr){
+  _s=mode==='daily'?(()=>{const d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();})():Date.now();
+  for(let i=arr.length-1;i>0;i--){const j=Math.floor(sr()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}
+  return arr;
+}
+
+init();
+</script>
+</body>
+</html>
